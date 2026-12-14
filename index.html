@@ -1302,12 +1302,12 @@
     scene.add(brushRing);
 
     /* ---------- Render Target Helpers ---------- */
-    const makeFloatRT = n => new THREE.WebGLRenderTarget(n, n, {
+    const makeFloatRT = (n, useDepth = false) => new THREE.WebGLRenderTarget(n, n, {
       type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.FloatType : THREE.HalfFloatType,
       format: THREE.RGBAFormat,
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
-      depthBuffer: false
+      depthBuffer: useDepth
     });
 
     const makePaintRT = n => new THREE.WebGLRenderTarget(n, n, {
@@ -1578,8 +1578,10 @@
             gl_FragColor = vec4(outRGB, ar);
           } else {
             // The PBR pass reads its own texture: a paint layer's pbrRT, or a generator's
-            // texture, whose green and blue are roughness and metalness.
-            vec4 topPbr = (uIsFill == 1) ? top : texture2D(uTopPbr, vUv);
+            // texture, whose green and blue are roughness and metalness. Its coverage comes
+            // from that same sample -- alpha is not available on the colour image here, and
+            // reaching for it made this pass read the colour's green.
+            vec4 topPbr = (uIsFill == 1) ? vec4(0.0, uFillRM.x, uFillRM.y, 1.0) : texture2D(uTopPbr, vUv);
             vec2 outGB = (ar > 1e-5)
               ? ((1.0 - as) * ab * base.gb + as * topPbr.gb) / ar
               : vec2(0.5, 0.0);
@@ -1701,9 +1703,107 @@
           // constructor every generator came out as a flat colour and only roughness and
           // metalness varied.
           vec3 rgb = mix(uColorA, uColorB, m);
-          vec4 outColor = vec4(rgb, rgh);
-          outColor.b = mtl;
+          vec4 outColor = vec4(rgb, 1.0);
           gl_FragColor = outColor;
+        }`
+    });
+
+    // Same pattern, but writes roughness in green and metalness in blue instead of colour.
+    // This is the material side of a fill layer, kept separate from fillGenRT so the colour
+    // pass never reads roughness/metalness as colour and vice versa.
+    const generatorPbrMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uGen: { value: 0 },
+        uColorA: { value: new THREE.Color(0xffffff) },
+        uColorB: { value: new THREE.Color(0x000000) },
+        uRoughA: { value: 0.5 },
+        uMetalA: { value: 0.0 },
+        uRoughB: { value: 0.5 },
+        uMetalB: { value: 0.0 },
+        uScale: { value: 8.0 },
+        uContrast: { value: 1.0 },
+        uSeed: { value: new THREE.Vector2(0, 0) },
+        uIslandMap: { value: null },
+        uIslandCover: { value: null },
+        uUseIslands: { value: 0 }
+      },
+      vertexShader: quadVert,
+      fragmentShader: `
+        uniform int uGen;
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        uniform float uRoughA;
+        uniform float uMetalA;
+        uniform float uRoughB;
+        uniform float uMetalB;
+        uniform float uScale;
+        uniform float uContrast;
+        uniform vec2 uSeed;
+        uniform sampler2D uIslandMap;
+        uniform sampler2D uIslandCover;
+        uniform int uUseIslands;
+        varying vec2 vUv;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p + uSeed, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0, a = 0.5;
+          for (int i = 0; i < 5; i++) {
+            v += a * noise(p);
+            p *= 2.03;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec2 uv = vUv * uScale;
+          vec4 islandTex = (uUseIslands == 1) ? texture2D(uIslandMap, vUv) : vec4(vUv, 0.0, 1.0);
+          vec2 ivUv = islandTex.rg;
+          if (uUseIslands == 1) {
+            float cover = texture2D(uIslandCover, vUv).r;
+            if (cover < 0.5) ivUv = vec2(0.0, 0.0);
+          }
+          float m = 0.0;
+          if (uGen == 0) {
+            m = 0.0;
+          } else if (uGen == 1) {
+            m = noise(uv);
+          } else if (uGen == 2) {
+            m = fbm(uv * 0.5);
+          } else if (uGen == 3) {
+            m = mod(floor(uv.x) + floor(uv.y), 2.0);
+          } else if (uGen == 4) {
+            m = fract(uv.x);
+          } else if (uGen == 5) {
+            m = fract(uv.x + uv.y);
+          } else if (uGen == 6) {
+            m = ivUv.y;
+          } else if (uGen == 7) {
+            m = length(ivUv - 0.5) * 2.0;
+          } else if (uGen == 8) {
+            float wx = sin(uv.x * 6.28318) * 0.5 + 0.5;
+            float wy = sin(uv.y * 6.28318) * 0.5 + 0.5;
+            m = mix(wx, wy, step(0.5, fract((floor(uv.x) + floor(uv.y)) * 0.5)));
+          } else if (uGen == 9) {
+            vec2 b = vec2(uv.x, uv.y * 2.0);
+            b.x += 0.5 * mod(floor(b.y), 2.0);
+            vec2 f = fract(b);
+            float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+            m = 1.0 - smoothstep(0.02, 0.06, edge);
+          }
+          m = clamp((m - 0.5) * uContrast + 0.5, 0.0, 1.0);
+          float rgh = mix(uRoughA, uRoughB, m);
+          float mtl = mix(uMetalA, uMetalB, m);
+          gl_FragColor = vec4(0.0, rgh, mtl, 1.0);
         }`
     });
 
@@ -1759,15 +1859,20 @@
     let scratchColorRT = null, scratchPbrRT = null;
     let strokeBaseColorRT = null, strokeBasePbrRT = null;
     let strokeMaskRT = null, scratchMaskRT = null;
+    // The whole mask as it stood when a stroke began: the undo snapshot for mask painting.
+    let strokeBaseMaskRT = null;
     // UVs remapped into each island's own box, so a gradient runs across one island rather
     // than once across the whole map. Alpha is 0 where nothing was drawn.
     let uvRT = null;
     // 1 where the model's UVs cover a texel, 0 elsewhere. Kept apart from uvRT because a
     // float render target's RGBA clear never reaches 0, so its alpha cannot mark coverage.
     let uvCoverRT = null;
-    // A fill layer that generates a pattern is baked into this one target on demand, and the
-    // compositor then treats it exactly like a paint layer's texture.
+    // A fill layer that generates a pattern is baked into two targets on demand: colour
+    // (rgb = colour, a = coverage) and material (g = roughness, b = metalness). Keeping them
+    // separate stops the colour pass from reading roughness/metalness as colour and the PBR
+    // pass from reading colour as roughness/metalness.
     let fillGenRT = null;
+    let fillGenPbrRT = null;
     const groupPool = []; // per-depth [colorRT, pbrRT]
     const THUMB = CONFIG.thumbSize;
     const thumbRT = makePaintRT(THUMB);
@@ -1792,7 +1897,7 @@
       [
         compColorRT, compPbrRT,
         scratchColorRT, scratchPbrRT,
-        strokeBaseColorRT, strokeBasePbrRT,
+        strokeBaseColorRT, strokeBasePbrRT, strokeBaseMaskRT,
         strokeMaskRT, scratchMaskRT
       ].forEach(rt => rt?.dispose());
 
@@ -1802,10 +1907,15 @@
       scratchPbrRT = makePaintRT(n);
       strokeBaseColorRT = makePaintRT(n);
       strokeBasePbrRT = makePaintRT(n);
+      strokeBaseMaskRT = makePaintRT(n);
       strokeMaskRT = makePaintRT(n);
       if (!fillGenRT || fillGenRT.width !== n) {
         fillGenRT?.dispose();
         fillGenRT = makePaintRT(n);
+      }
+      if (!fillGenPbrRT || fillGenPbrRT.width !== n) {
+        fillGenPbrRT?.dispose();
+        fillGenPbrRT = makePaintRT(n);
       }
       scratchMaskRT = makePaintRT(n);
 
@@ -2020,9 +2130,10 @@
       blitMat.uniforms.uMap.value = target.texture;
       runQuad(blitMat, scratch);
       compositeMat.uniforms.uBase.value = scratch.texture;
+      // The colour pass reads only red and green of uTop, the material pass only green and
+      // blue of uTopPbr: two samplers, so a generator's roughness (its alpha) and metalness
+      // (its blue) can never be read as colour.
       compositeMat.uniforms.uTop.value = srcTex;
-      // The colour pass reads only uTop, the PBR pass only uTopPbr, so each gets exactly the
-      // texture it needs and neither can pick up the other's channels.
       compositeMat.uniforms.uTopPbr.value = srcPbrTex ?? srcTex;
       compositeMat.uniforms.uMask.value = mask ? mask.tex : white1x1Tex;
       compositeMat.uniforms.uHasMask.value = mask ? 1 : 0;
@@ -2073,6 +2184,19 @@
       generatorMat.uniforms.uIslandCover.value = uvCoverRT ? uvCoverRT.texture : null;
       generatorMat.uniforms.uUseIslands.value = uvRT ? 1 : 0;
       runQuad(generatorMat, fillGenRT);
+      // Same uniforms, material output: roughness in green, metalness in blue.
+      generatorPbrMat.uniforms.uGen.value = node.generator;
+      generatorPbrMat.uniforms.uRoughA.value = node.roughness ?? 0.5;
+      generatorPbrMat.uniforms.uMetalA.value = node.metalness ?? 0;
+      generatorPbrMat.uniforms.uRoughB.value = node.roughnessB ?? 0.5;
+      generatorPbrMat.uniforms.uMetalB.value = node.metalnessB ?? 0.0;
+      generatorPbrMat.uniforms.uScale.value = Math.max(1, node.scale ?? 8);
+      generatorPbrMat.uniforms.uContrast.value = Math.max(0, node.contrast ?? 1);
+      generatorPbrMat.uniforms.uSeed.value.set(seed[0], seed[1]);
+      generatorPbrMat.uniforms.uIslandMap.value = uvRT ? uvRT.texture : null;
+      generatorPbrMat.uniforms.uIslandCover.value = uvCoverRT ? uvCoverRT.texture : null;
+      generatorPbrMat.uniforms.uUseIslands.value = uvRT ? 1 : 0;
+      runQuad(generatorPbrMat, fillGenPbrRT);
     }
 
     function compositeList(list, targetColor, targetPbr, depth = 0) {
@@ -2087,15 +2211,14 @@
           );
         } else if (node.type === 'fill') {
           if (node.generator) {
-            // The pattern is drawn once into fillGenRT, then composited like a paint layer's
-            // own textures: same mask, same blend mode, same opacity.
-            // A generator writes colour and material into the same texture (rgb = colour,
-            // g/b = roughness/metalness), which is exactly the layout the paint path uses
-            // for its colour and PBR textures, so it is split into two targets here.
+            // The pattern is drawn once into fillGenRT (colour) and fillGenPbrRT (material),
+            // then composited like a paint layer's own textures: same mask, same blend mode,
+            // same opacity. Colour and material are separate targets so neither pass reads
+            // the other's channels.
             renderGenerator(node);
             blendIntoPair(
               targetColor, targetPbr,
-              fillGenRT.texture, fillGenRT.texture,
+              fillGenRT.texture, fillGenPbrRT.texture,
               false, node.blendMode, node.opacity,
               null, 0.5, 0.0, node.mask
             );
@@ -2272,7 +2395,9 @@
     function loadDefault() {
       modelFileInfo = null;
       modelSource = 'default';
-      const mesh = new THREE.Mesh(new THREE.TorusKnotGeometry(0.7, 0.25, 256, 48), pbrDefault);
+      // A cube, not a torus knot: its unwrap is six equal squares, so the fill-layer
+      // generators get an even UV layout. The knot's stretched unwrap smeared them.
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 1.0), pbrDefault);
       const g = new THREE.Group();
       g.add(mesh);
       setModel(g);
@@ -2310,13 +2435,22 @@
     /* ---------- UV-space bake ---------- */
     const bakeMat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
-      uniforms: { uMode: { value: 0 } },
+      uniforms: { uMode: { value: 0 }, uNear: { value: 0.01 }, uFar: { value: 1000.0 } },
       vertexShader: `
+        uniform float uNear;
+        uniform float uFar;
         varying vec3 vP; varying vec3 vN;
         void main() {
           vP = (modelMatrix * vec4(position, 1.0)).xyz;
           vN = normalize(mat3(modelMatrix) * normal);
-          gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+          // Clip x/y come from the UVs, so every triangle lands in texture space; clip z
+          // carries the view depth instead. With a depth buffer on the target, the surface
+          // nearest the bake camera then wins each texel. Without it, overlapping UVs (the
+          // cube's six faces share one map; mirrored islands do too) kept whichever triangle
+          // drew last -- the back of the cube -- and the brush found no texel near its hit.
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float depth = clamp((-mv.z - uNear) / max(uFar - uNear, 1e-5), 0.0, 1.0);
+          gl_Position = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
         }`,
       fragmentShader: `
         varying vec3 vP; varying vec3 vN; uniform int uMode;
@@ -2513,8 +2647,8 @@
       norRT?.dispose();
       uvRT?.dispose();
       uvCoverRT?.dispose();
-      posRT = makeFloatRT(n);
-      norRT = makeFloatRT(n);
+      posRT = makeFloatRT(n, true);
+      norRT = makeFloatRT(n, true);
       uvRT = makeFloatRT(n);
       uvCoverRT = makePaintRT(n);
 
@@ -2548,6 +2682,8 @@
       const prevScissor = renderer.getScissor(new THREE.Vector4());
       const prevScissorTest = renderer.getScissorTest();
       const bakeCamOK = fitBakeCamera();
+      bakeMat.uniforms.uNear.value = bakeCam.near;
+      bakeMat.uniforms.uFar.value = bakeCam.far;
 
       renderer.setClearColor(0x000000, 0);
       // Square viewport big enough that the whole model is rasterised, whatever shape
@@ -2841,6 +2977,13 @@
       clearRT(strokeMaskRT, 0, 0, 0, 1);
       renderer.setRenderTarget(prev);
       renderer.setClearColor(bgColor, 1);
+      // The undo snapshot of a mask has to be the whole mask: the stroke buffer only
+      // carries the dabs of this one stroke, so restoring that alone leaves the previous
+      // mask (black, say) under the new paint and nothing looks changed.
+      if (brush.target === 'mask') {
+        blitMat.uniforms.uMap.value = brush.layer.mask.rt.texture;
+        runQuad(blitMat, strokeBaseMaskRT);
+      }
 
       stampStroke(hit.point, hit.point, getHitNormalWorld(hit));
       return true;
