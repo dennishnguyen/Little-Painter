@@ -1859,8 +1859,6 @@
     let scratchColorRT = null, scratchPbrRT = null;
     let strokeBaseColorRT = null, strokeBasePbrRT = null;
     let strokeMaskRT = null, scratchMaskRT = null;
-    // The whole mask as it stood when a stroke began: the undo snapshot for mask painting.
-    let strokeBaseMaskRT = null;
     // UVs remapped into each island's own box, so a gradient runs across one island rather
     // than once across the whole map. Alpha is 0 where nothing was drawn.
     let uvRT = null;
@@ -1897,7 +1895,7 @@
       [
         compColorRT, compPbrRT,
         scratchColorRT, scratchPbrRT,
-        strokeBaseColorRT, strokeBasePbrRT, strokeBaseMaskRT,
+        strokeBaseColorRT, strokeBasePbrRT,
         strokeMaskRT, scratchMaskRT
       ].forEach(rt => rt?.dispose());
 
@@ -1907,7 +1905,6 @@
       scratchPbrRT = makePaintRT(n);
       strokeBaseColorRT = makePaintRT(n);
       strokeBasePbrRT = makePaintRT(n);
-      strokeBaseMaskRT = makePaintRT(n);
       strokeMaskRT = makePaintRT(n);
       if (!fillGenRT || fillGenRT.width !== n) {
         fillGenRT?.dispose();
@@ -2977,13 +2974,10 @@
       clearRT(strokeMaskRT, 0, 0, 0, 1);
       renderer.setRenderTarget(prev);
       renderer.setClearColor(bgColor, 1);
-      // The undo snapshot of a mask has to be the whole mask: the stroke buffer only
-      // carries the dabs of this one stroke, so restoring that alone leaves the previous
-      // mask (black, say) under the new paint and nothing looks changed.
-      if (brush.target === 'mask') {
-        blitMat.uniforms.uMap.value = brush.layer.mask.rt.texture;
-        runQuad(blitMat, strokeBaseMaskRT);
-      }
+      // No extra snapshot for mask undo: endStroke's historyCommit blits the whole
+      // mask RT (snapshotNode), so undo restores the entire pre-stroke mask, not just
+      // this stroke's dabs. The blit above already copies the whole mask into
+      // strokeBaseColorRT, which stampStroke uses as its base.
 
       stampStroke(hit.point, hit.point, getHitNormalWorld(hit));
       return true;
@@ -4810,10 +4804,25 @@
 
     /* ---------- Keyboard Shortcuts ---------- */
     addEventListener('keydown', e => {
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      const ae = document.activeElement;
+      const tag = ae?.tagName;
       const k = e.key.toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
+      // Undo/redo/save must work right after a stroke even if a slider still has focus:
+      // most brush controls are range/colour inputs, and guarding every INPUT made
+      // Ctrl+Z silently do nothing until the user clicked the canvas. Only genuine
+      // text fields keep their own editing shortcuts.
+      const isTextField = tag === 'TEXTAREA'
+        || (tag === 'INPUT' && ['text', 'search', 'password', 'email', 'tel', 'url'].includes(ae.type || 'text'));
+      if (mod && !isTextField) {
+        if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+        if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
+        if (k === 's') { e.preventDefault(); saveProject(); return; }
+        if (k === '1') { e.preventDefault(); toggleDock('left'); return; }
+        if (k === '2') { e.preventDefault(); toggleDock('right'); return; }
+        return;
+      }
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (mod && k === 'z' && !e.shiftKey) {
         e.preventDefault();
         undo();
