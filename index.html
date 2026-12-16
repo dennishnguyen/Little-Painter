@@ -402,6 +402,21 @@
       text-align: right;
     }
 
+    .ctrl-num, .ctrl-hex {
+      font: var(--mono);
+      color: var(--text);
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 4px;
+      text-align: right;
+      min-width: 0;
+    }
+
+    .ctrl-num { width: 60px; }
+    .ctrl-hex { width: 76px; text-align: left; }
+    .ctrl-num:focus, .ctrl-hex:focus { border-color: var(--accent-blue); outline: none; }
+
     input[type="range"] {
       width: 100%;
       margin: 0;
@@ -955,7 +970,7 @@
             <div class="ctrl-row">
               <label for="brushColor">Color</label>
               <input id="brushColor" type="color" value="#e05a36">
-              <span id="brushHex" class="ctrl-val">#e05a36</span>
+              <input id="brushHex" class="ctrl-hex" type="text" value="#e05a36" spellcheck="false" title="Hex colour, e.g. #ff8800">
             </div>
             <div class="swatches" id="swatches"></div>
           </div>
@@ -997,12 +1012,12 @@
           <div class="ctrl-row">
             <label for="brushRough">Roughness</label>
             <input id="brushRough" type="range" min="0" max="1" step="0.01" value="0.35">
-            <span id="brushRoughVal" class="ctrl-val">0.35</span>
+            <input id="brushRoughVal" class="ctrl-num" type="number" min="0" max="1" step="0.01" value="0.35" title="Type a value between 0 and 1">
           </div>
           <div class="ctrl-row">
             <label for="brushMetal">Metalness</label>
             <input id="brushMetal" type="range" min="0" max="1" step="0.01" value="0.00">
-            <span id="brushMetalVal" class="ctrl-val">0.00</span>
+            <input id="brushMetalVal" class="ctrl-num" type="number" min="0" max="1" step="0.01" value="0.00" title="Type a value between 0 and 1">
           </div>
         </section>
 
@@ -1019,32 +1034,32 @@
             <div class="ctrl-row">
               <label for="fillColor">Color A</label>
               <input id="fillColor" type="color" value="#c8ccd2">
-              <span id="fillHex" class="ctrl-val">#c8ccd2</span>
+              <input id="fillHex" class="ctrl-hex" type="text" value="#c8ccd2" spellcheck="false" title="Hex colour, e.g. #ff8800">
             </div>
             <div class="ctrl-row" id="fillColorBRow">
               <label for="fillColorB">Color B</label>
               <input id="fillColorB" type="color" value="#000000">
-              <span id="fillHexB" class="ctrl-val">#000000</span>
+              <input id="fillHexB" class="ctrl-hex" type="text" value="#000000" spellcheck="false" title="Hex colour, e.g. #ff8800">
             </div>
             <div class="ctrl-row">
               <label for="fillRough">Roughness A</label>
               <input id="fillRough" type="range" min="0" max="1" step="0.01" value="0.50">
-              <span id="fillRoughVal" class="ctrl-val">0.50</span>
+              <input id="fillRoughVal" class="ctrl-num" type="number" min="0" max="1" step="0.01" value="0.50" title="Type a value between 0 and 1">
             </div>
             <div class="ctrl-row" id="fillRoughBRow">
               <label for="fillRoughB">Roughness B</label>
               <input id="fillRoughB" type="range" min="0" max="1" step="0.01" value="0.50">
-              <span id="fillRoughBVal" class="ctrl-val">0.50</span>
+              <input id="fillRoughBVal" class="ctrl-num" type="number" min="0" max="1" step="0.01" value="0.50" title="Type a value between 0 and 1">
             </div>
             <div class="ctrl-row">
               <label for="fillMetal">Metalness A</label>
               <input id="fillMetal" type="range" min="0" max="1" step="0.01" value="0.00">
-              <span id="fillMetalVal" class="ctrl-val">0.00</span>
+              <input id="fillMetalVal" class="ctrl-num" type="number" min="0" max="1" step="0.01" value="0.00" title="Type a value between 0 and 1">
             </div>
             <div class="ctrl-row" id="fillMetalBRow">
               <label for="fillMetalB">Metalness B</label>
               <input id="fillMetalB" type="range" min="0" max="1" step="0.01" value="0.00">
-              <span id="fillMetalBVal" class="ctrl-val">0.00</span>
+              <input id="fillMetalBVal" class="ctrl-num" type="number" min="0" max="1" step="0.01" value="0.00" title="Type a value between 0 and 1">
             </div>
             <div class="ctrl-row" id="fillScaleRow">
               <label for="fillScale">Scale</label>
@@ -1185,6 +1200,17 @@
     };
 
     const $ = id => document.getElementById(id);
+    // The readout spans for rough/metal/hex are now typeable inputs with the same ids.
+    // setVal is the one way to write them: it sets .value on an input, and leaves the
+    // field alone while the user is typing in it (reformatting "0.5" to "0.50" under
+    // the cursor on every keystroke would make decimal entry unusable).
+    function setVal(id, text) {
+      const el = $(id);
+      if (!el) return;
+      if (el.tagName === 'INPUT') {
+        if (document.activeElement !== el) el.value = text;
+      } else el.textContent = text;
+    }
     const statusEl = $('status');
     const viewportWrap = $('viewportWrap');
     let bakeInfo = '', hitInfo = '';
@@ -1266,7 +1292,7 @@
     applyLightAngle(lighting.angle);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
-    camera.position.set(0, 0.8, 3.2);
+    camera.position.set(0, 1.05, 4.4);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
 
@@ -2897,17 +2923,67 @@
       btn.title = hex;
       btn.addEventListener('click', () => {
         $('brushColor').value = hex;
-        $('brushHex').textContent = hex;
+        setVal('brushHex', hex);
       });
       return btn;
     }));
 
-    $('brushColor').addEventListener('input', e => $('brushHex').textContent = e.target.value);
+    $('brushColor').addEventListener('input', e => setVal('brushHex', e.target.value));
+
+    // Decimal entry for the 0..1 material values: typing in the readout box drives the
+    // slider beside it, so live preview and the one-undo-step-per-gesture commit on
+    // 'change' behave exactly as if the slider had been dragged. The box reformats to
+    // two decimals only when the edit is committed ('change'), never mid-typing.
+    function bindNumericVal(valId, sliderId) {
+      const val = $(valId), slider = $(sliderId);
+      if (!val || !slider) return;
+      val.addEventListener('input', () => {
+        const v = parseFloat(val.value);
+        if (!Number.isFinite(v)) return;
+        slider.value = Math.min(1, Math.max(0, v));
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      val.addEventListener('change', () => {
+        slider.value = Math.min(1, Math.max(0, parseFloat(slider.value) || 0));
+        val.value = (+slider.value).toFixed(2);
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }
+    bindNumericVal('brushRoughVal', 'brushRough');
+    bindNumericVal('brushMetalVal', 'brushMetal');
+    bindNumericVal('fillRoughVal', 'fillRough');
+    bindNumericVal('fillRoughBVal', 'fillRoughB');
+    bindNumericVal('fillMetalVal', 'fillMetal');
+    bindNumericVal('fillMetalBVal', 'fillMetalB');
+
+    // Hex entry for colours: a full #rrggbb (the leading # optional) drives the colour
+    // picker beside it through its own input/change events; anything else resets.
+    function bindHexVal(hexId, colorId) {
+      const hexEl = $(hexId), colorEl = $(colorId);
+      if (!hexEl || !colorEl) return;
+      const apply = () => {
+        let t = hexEl.value.trim();
+        if (t && t[0] !== '#') t = '#' + t;
+        if (!/^#[0-9a-fA-F]{6}$/.test(t)) { hexEl.value = colorEl.value; return; }
+        t = t.toLowerCase();
+        hexEl.value = t;
+        if (colorEl.value !== t) {
+          colorEl.value = t;
+          colorEl.dispatchEvent(new Event('input', { bubbles: true }));
+          colorEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      hexEl.addEventListener('change', apply);
+      hexEl.addEventListener('keydown', e => { if (e.key === 'Enter') hexEl.blur(); });
+    }
+    bindHexVal('brushHex', 'brushColor');
+    bindHexVal('fillHex', 'fillColor');
+    bindHexVal('fillHexB', 'fillColorB');
     $('brushSize').addEventListener('input', e => $('brushSizeVal').textContent = (+e.target.value).toFixed(2));
     $('brushHardness').addEventListener('input', e => $('brushHardnessVal').textContent = Math.round(e.target.value * 100) + '%');
     $('brushOpacity').addEventListener('input', e => $('brushOpacityVal').textContent = Math.round(e.target.value * 100) + '%');
-    $('brushRough').addEventListener('input', e => $('brushRoughVal').textContent = (+e.target.value).toFixed(2));
-    $('brushMetal').addEventListener('input', e => $('brushMetalVal').textContent = (+e.target.value).toFixed(2));
+    $('brushRough').addEventListener('input', e => setVal('brushRoughVal', (+e.target.value).toFixed(2)));
+    $('brushMetal').addEventListener('input', e => setVal('brushMetalVal', (+e.target.value).toFixed(2)));
 
     // Color / Rough / Metal channel toggles: three buttons, one behaviour.
     for (const [id, key] of [['chColor', 'chColor'], ['chRough', 'chRough'], ['chMetal', 'chMetal']]) {
@@ -3211,17 +3287,17 @@
       if (node.type === 'fill') {
         $('fillGenerator').value = String(node.generator ?? 0);
         $('fillColor').value = node.color;
-        $('fillHex').textContent = node.color;
+        setVal('fillHex', node.color);
         $('fillColorB').value = node.colorB ?? '#000000';
-        $('fillHexB').textContent = node.colorB ?? '#000000';
+        setVal('fillHexB', node.colorB ?? '#000000');
         $('fillRough').value = node.roughness;
-        $('fillRoughVal').textContent = node.roughness.toFixed(2);
+        setVal('fillRoughVal', node.roughness.toFixed(2));
         $('fillRoughB').value = node.roughnessB ?? 0.5;
-        $('fillRoughBVal').textContent = (node.roughnessB ?? 0.5).toFixed(2);
+        setVal('fillRoughBVal', (node.roughnessB ?? 0.5).toFixed(2));
         $('fillMetal').value = node.metalness;
-        $('fillMetalVal').textContent = node.metalness.toFixed(2);
+        setVal('fillMetalVal', node.metalness.toFixed(2));
         $('fillMetalB').value = node.metalnessB ?? 0;
-        $('fillMetalBVal').textContent = (node.metalnessB ?? 0).toFixed(2);
+        setVal('fillMetalBVal', (node.metalnessB ?? 0).toFixed(2));
         $('fillScale').value = node.scale ?? 8;
         $('fillScaleVal').textContent = String(node.scale ?? 8);
         $('fillContrast').value = node.contrast ?? 1;
@@ -3444,13 +3520,13 @@
       $('fillSeedRow').style.display = [1, 2, 8].includes(gen) ? 'flex' : 'none';
     }
 
-    onFillControl('fillColor', (n, el) => { n.color = el.value; $('fillHex').textContent = el.value; },
+    onFillControl('fillColor', (n, el) => { n.color = el.value; setVal('fillHex', el.value); },
       n => { const sw = document.querySelector(`[data-fill-thumb="${n.id}"]`); if (sw && !n.generator) sw.style.background = n.color; });
-    onFillControl('fillColorB', (n, el) => { n.colorB = el.value; $('fillHexB').textContent = el.value; });
-    onFillControl('fillRough', (n, el) => { n.roughness = +el.value; $('fillRoughVal').textContent = n.roughness.toFixed(2); });
-    onFillControl('fillRoughB', (n, el) => { n.roughnessB = +el.value; $('fillRoughBVal').textContent = n.roughnessB.toFixed(2); });
-    onFillControl('fillMetal', (n, el) => { n.metalness = +el.value; $('fillMetalVal').textContent = n.metalness.toFixed(2); });
-    onFillControl('fillMetalB', (n, el) => { n.metalnessB = +el.value; $('fillMetalBVal').textContent = n.metalnessB.toFixed(2); });
+    onFillControl('fillColorB', (n, el) => { n.colorB = el.value; setVal('fillHexB', el.value); });
+    onFillControl('fillRough', (n, el) => { n.roughness = +el.value; setVal('fillRoughVal', n.roughness.toFixed(2)); });
+    onFillControl('fillRoughB', (n, el) => { n.roughnessB = +el.value; setVal('fillRoughBVal', n.roughnessB.toFixed(2)); });
+    onFillControl('fillMetal', (n, el) => { n.metalness = +el.value; setVal('fillMetalVal', n.metalness.toFixed(2)); });
+    onFillControl('fillMetalB', (n, el) => { n.metalnessB = +el.value; setVal('fillMetalBVal', n.metalnessB.toFixed(2)); });
     onFillControl('fillScale', (n, el) => { n.scale = +el.value; $('fillScaleVal').textContent = String(n.scale); });
     onFillControl('fillContrast', (n, el) => { n.contrast = +el.value; $('fillContrastVal').textContent = n.contrast.toFixed(2); });
 
@@ -4180,7 +4256,7 @@
       const b = state.brush;
       if (b) {
         $('brushColor').value = b.color;
-        $('brushHex').textContent = b.color;
+        setVal('brushHex', b.color);
         $('brushSize').value = b.size;
         $('brushSizeVal').textContent = (+b.size).toFixed(2);
         $('brushHardness').value = b.hardness;
@@ -4188,9 +4264,9 @@
         $('brushOpacity').value = b.opacity;
         $('brushOpacityVal').textContent = Math.round(b.opacity * 100) + '%';
         $('brushRough').value = b.rough;
-        $('brushRoughVal').textContent = (+b.rough).toFixed(2);
+        setVal('brushRoughVal', (+b.rough).toFixed(2));
         $('brushMetal').value = b.metal;
-        $('brushMetalVal').textContent = (+b.metal).toFixed(2);
+        setVal('brushMetalVal', (+b.metal).toFixed(2));
         brush.chColor = b.chColor; brush.chRough = b.chRough; brush.chMetal = b.chMetal;
         $('chColor').classList.toggle('on', brush.chColor);
         $('chRough').classList.toggle('on', brush.chRough);
@@ -4538,12 +4614,12 @@
         editTarget = header.editTarget || 'layer';
         if (header.brush) {
           const b = header.brush;
-          $('brushColor').value = b.color; $('brushHex').textContent = b.color;
+          $('brushColor').value = b.color; setVal('brushHex', b.color);
           $('brushSize').value = b.size; $('brushSizeVal').textContent = (+b.size).toFixed(2);
           $('brushHardness').value = b.hardness; $('brushHardnessVal').textContent = Math.round(b.hardness * 100) + '%';
           $('brushOpacity').value = b.opacity; $('brushOpacityVal').textContent = Math.round(b.opacity * 100) + '%';
-          $('brushRough').value = b.rough; $('brushRoughVal').textContent = (+b.rough).toFixed(2);
-          $('brushMetal').value = b.metal; $('brushMetalVal').textContent = (+b.metal).toFixed(2);
+          $('brushRough').value = b.rough; setVal('brushRoughVal', (+b.rough).toFixed(2));
+          $('brushMetal').value = b.metal; setVal('brushMetalVal', (+b.metal).toFixed(2));
           brush.chColor = b.chColor; brush.chRough = b.chRough; brush.chMetal = b.chMetal;
           $('chColor').classList.toggle('on', brush.chColor);
           $('chRough').classList.toggle('on', brush.chRough);
