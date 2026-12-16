@@ -4310,18 +4310,6 @@
       return out;
     }
 
-    function canvasBytes() {
-      const cv = renderer.domElement;
-      const gl = renderer.getContext();
-      const w = cv.width, h = cv.height;
-      const px = new Uint8Array(w * h * 4);
-      const prev = renderer.getRenderTarget();
-      renderer.setRenderTarget(null);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      renderer.setRenderTarget(prev);
-      return { width: w, height: h, bytes: px };
-    }
-
     function serializeCamera() {
       return {
         position: camera.position.toArray(),
@@ -4383,7 +4371,7 @@
         res: n,
         model: modelFileInfo
           ? { name: modelFileInfo.name, source: 'file' }
-          : { name: 'torus-knot', source: 'default' },
+          : { name: 'cube', source: 'default' },
         meshSelection: $('meshSel').value,
         layers: serializeNode(layers),
         selectedId,
@@ -4392,7 +4380,6 @@
         layerCounter: { ...layerCounter },
         brush: brushState(),
         camera: serializeCamera(),
-        preview: canvasBytes(),
         textures: chunks.map(c => ({
           len: c.data.length, raw: c.raw ? 1 : 0, empty: c.empty ? 1 : 0,
           alpha: c.empty ? 0 : c.alphaMode, constAlpha: c.constAlpha || 0
@@ -4464,16 +4451,15 @@
         // 2. resolution + layer stack
         const n = header.res;
         $('res').value = String(n);
-        if (texRes !== n) {
-          allocSharedRTs(n);
-          posRT?.dispose();
-          norRT?.dispose();
-          posRT = makeFloatRT(n);
-          norRT = makeFloatRT(n);
-        }
+        if (texRes !== n) allocSharedRTs(n);
         if (header.meshSelection && [...$('meshSel').options].some(o => o.value === header.meshSelection)) {
           $('meshSel').value = header.meshSelection;
         }
+        // Re-bake at the loaded resolution for the saved selection. bake() allocates the
+        // pos/normal targets (with the depth buffer painting depends on) and the island
+        // maps; allocating depth-less stand-ins here left the brush dead after a load
+        // at a different resolution than the page started with.
+        selectMeshes();
 
         layers.forEach(disposeNodeRTs);
         layers = [];
