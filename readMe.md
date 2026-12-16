@@ -18,27 +18,27 @@ Add in paint layers, fill layers, black and white masks. Adjust colors, metalnes
 
 ## Current Features
 
- -- Import different mesh types (fbx, obj, and glb)
- -- Add and edit paint and fill layers
- -- Non-destructive workflow: 
-    -- Edit any layer at any time
-    -- Undo and redo
-    -- Black and white masks
- -- Different viewports to see textures on model and UV space
- -- Different baking resolutions
- -- Move direction of light
- -- Change background color
- -- Undo and redo
- -- Save and open projects (saves as .lpproj)
- -- Export all textures (color, metalness, or roughness, all three at the same time, baked normals, or everything)
- -- Procedural generator under fill layer. Create different kinds of patterns with this powerful tool!
+ - Import different mesh types (fbx, obj, and glb)
+ - Add and edit paint and fill layers
+ - Non-destructive workflow: 
+    - Edit any layer at any time
+    - Undo and redo
+    - Black and white masks
+ - Different viewports to see textures on model and UV space
+ - Different baking resolutions
+ - Move direction of light
+ - Change background color
+ - Undo and redo
+ - Save and open projects (saves as .lpproj)
+ - Export all textures (color, metalness, or roughness, all three at the same time, baked normals, or everything)
+ - Procedural generator under fill layer. Create different kinds of patterns with this powerful tool!
 
  ## Features I want to add
 
- -- Randomness to procedural generators
- -- Bake high poly details on low poly
- -- Normal map stamps
- -- Addition of height maps
- -- New viewports
- -- UV space painting
- -- Faces/mesh fill 
+ - Randomness to procedural generators
+ - Bake high poly details on low poly
+ - Normal map stamps
+ - Addition of height maps
+ - New viewports
+ - UV space painting
+ - Faces/mesh fill 
