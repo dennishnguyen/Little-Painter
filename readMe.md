@@ -1,5 +1,7 @@
 # Little Painter
 
+<img width="1582" height="1310" alt="Logo WIP" src="https://github.com/user-attachments/assets/a1d33333-ea23-4c3e-a8d5-a8895344c403" />
+
 ## Description
 
 Little Painter is a free three.js interactive 3D texturing tool in the browser. Built from the ground up to mimic the same functionality as popular texturing software such as Substance Painter and Quixel Mixer. Little Painter is a lightweight and easy-to-use, all you need is a compatible browser that can run webgl (most of them) and some creativity.
