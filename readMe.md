@@ -1,6 +1,6 @@
 # Little Painter
 
-<img width="1582" height="1310" alt="Logo WIP" src="https://github.com/user-attachments/assets/a1d33333-ea23-4c3e-a8d5-a8895344c403" />
+<img width="2497" height="1331" alt="Intro WIP" src="https://github.com/user-attachments/assets/be98e609-c370-44ca-8aae-df97b8eba6b0" />
 
 ## Description
 
