@@ -42,3 +42,11 @@ Add in paint layers, fill layers, black and white masks. Adjust colors, metalnes
  - New viewports
  - UV space painting
  - Faces/mesh fill 
+ - Backface painting
+ - Mesh ID picking
+ - Allow users to choose where to save projects to and where to save exports to
+ - Add or change lighting
+ - Change skybox and the environment light responds accordingly
+ - Different types of brushes
+ - Add transparency 
+
