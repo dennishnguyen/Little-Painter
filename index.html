@@ -1232,9 +1232,15 @@
     // withRenderState() / withRenderTarget() (below resize) instead.
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(devicePixelRatio);
-    renderer.setClearColor(CONFIG.bgColor, 1);
+    renderer.setClearColor(CONFIG.bgColor, 0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.autoClear = false;
+    // The canvas stays black between frames because every frame is a full redraw. Left
+    // that way, a browser that composites the page mid-frame shows a black flash behind
+    // the model -- which is exactly what happened on every dab: the stroke work below runs
+    // between frames. The canvas is cleared transparent instead and the viewport's own
+    // background colour shows through, so there is never a black frame to see.
+    renderer.setClearAlpha(0);
     renderer.domElement.classList.add('gl-canvas');
     viewportWrap.prepend(renderer.domElement);
 
@@ -1263,7 +1269,7 @@
     const bgColor = new THREE.Color(CONFIG.bgColor);
     function setBgColor(value, remember = true) {
       bgColor.set(value);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
       viewportWrap.style.background = `#${bgColor.getHexString()}`;
       const picker = $('bgColor');
       if (picker) picker.value = `#${bgColor.getHexString()}`;
@@ -1350,7 +1356,7 @@
       renderer.setClearColor(new THREE.Color(r, g, b), a);
       renderer.clear();
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
     }
 
     function clearRTLinear(rt, color, a = 1) {
@@ -1359,7 +1365,7 @@
       renderer.setClearColor(color, a);
       renderer.clear();
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
     }
 
     /* ---------- Fullscreen Quad GPU Pipeline ---------- */
@@ -2280,7 +2286,21 @@
       clearRT(compPbrRT, 0, 0.5, 0, 1);
       compositeList(layers, compColorRT, compPbrRT, 0);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
+    }
+
+    // compositeAll() writes the composited maps but draws nothing to the screen: the
+    // viewport only shows them on the next animation frame, which is up to 16 ms away and
+    // can be a frame late while a stroke or a fill drag is running (the stutter you feel
+    // when a stroke starts or a fill colour changes). Draw the model now, in the same tick,
+    // so the viewport is never showing the frame before the change.
+    function refreshViewNow() {
+      if ($('view').value.endsWith('UV')) return;
+      const w = Math.max(1, viewportWrap.clientWidth);
+      const h = Math.max(1, viewportWrap.clientHeight);
+      renderer.setViewport(0, 0, w, h);
+      renderer.clear();
+      renderer.render(scene, camera);
     }
 
     // Render-target pixels -> a data URL for an <img>. flipY = true turns the readback's
@@ -2319,7 +2339,7 @@
       runQuad(thumbMat, thumbRT);
       renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
 
       node.thumbUrl = pixelsToThumbUrl();
 
@@ -2338,7 +2358,7 @@
       runQuad(maskThumbMat, thumbRT);
       renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
 
       node.mask.thumbUrl = pixelsToThumbUrl();
 
@@ -2742,7 +2762,7 @@
       renderer.setViewport(prevViewport);
       renderer.setScissor(prevScissor);
       renderer.setScissorTest(prevScissorTest);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
       bakeReady = bakeCamOK;
 
       const box = new THREE.Box3();
@@ -3049,7 +3069,7 @@
       }
       clearRT(strokeMaskRT, 0, 0, 0, 1);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
       // No extra snapshot for mask undo: endStroke's historyCommit blits the whole
       // mask RT (snapshotNode), so undo restores the entire pre-stroke mask, not just
       // this stroke's dabs. The blit above already copies the whole mask into
@@ -3109,9 +3129,10 @@
       }
 
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
 
       compositeAll();
+      refreshViewNow();
     }
 
     function endStroke() {
@@ -3468,6 +3489,7 @@
         apply(info.node, e.target);
         readout?.(info.node);
         compositeAll();
+        refreshViewNow();
         updateFillThumbnail(info.node);
       });
       el.addEventListener('change', () => historyCommit());
@@ -3487,7 +3509,7 @@
       runQuad(thumbMat, thumbRT);
       renderer.readRenderTargetPixels(thumbRT, 0, 0, THUMB, THUMB, thumbPixels);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
       node.thumbUrl = pixelsToThumbUrl();
       const imgEl = document.querySelector(`[data-thumb-id="${node.id}"]`);
       if (imgEl) imgEl.src = node.thumbUrl;
@@ -3588,7 +3610,7 @@
       blitMat.uniforms.uMap.value = srcMask.rt.texture;
       runQuad(blitMat, m.rt);
       renderer.setRenderTarget(prev);
-      renderer.setClearColor(bgColor, 1);
+      renderer.setClearColor(bgColor, 0);
       return m;
     }
 
@@ -3606,7 +3628,7 @@
         blitMat.uniforms.uMap.value = src.pbrRT.texture;
         runQuad(blitMat, copy.pbrRT);
         renderer.setRenderTarget(prev);
-        renderer.setClearColor(bgColor, 1);
+        renderer.setClearColor(bgColor, 0);
         updatePaintThumbnail(copy);
       } else if (src.type === 'fill') {
         copy = createFillLayer(src.name + ' Copy', src.color, src.roughness, src.metalness);
